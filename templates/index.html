@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Chatbot Tư Vấn Sức Khỏe</title>
+  <style>
+    body { font-family: Arial; max-width: 700px; margin: 20px auto; }
+    textarea, input { width: 100%; margin-top: 10px; padding: 8px; }
+    button { margin-top: 10px; padding: 10px 15px; }
+    #chatBox { border: 1px solid #ccc; padding: 10px; min-height: 150px; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <h2>Chatbot Tư Vấn Sức Khỏe</h2>
+
+  <label for="serverIp">Server IP (VD: http://localhost:5050):</label>
+  <input type="text" id="serverIp" value="http://localhost:5050" />
+
+  <label for="question">Câu hỏi:</label>
+  <textarea id="question" rows="4" placeholder="Nhập câu hỏi về sức khỏe..."></textarea>
+
+  <div>
+    <button onclick="sendQuestion()">Gửi</button>
+    <button onclick="translateText()">Dịch</button>
+    <button onclick="summarize()">Tóm tắt</button>
+    <button onclick="cancelRequest()">Hủy</button>
+  </div>
+
+  <h3>Kết quả:</h3>
+  <div id="chatBox">Xin chào! Hãy đặt câu hỏi về sức khỏe...</div>
+
+  <script>
+    let controller = null;
+    let lastAnswer = "";
+
+    function updateChat(text) {
+      document.getElementById("chatBox").innerText = text;
+    }
+
+    function getServerUrl(path) {
+      const base = document.getElementById("serverIp").value.trim();
+      return base + path;
+    }
+
+    function cancelRequest() {
+      if (controller) {
+        controller.abort();
+        updateChat("Đã hủy thao tác!");
+      }
+    }
+
+    async function sendRequest(path, data, type) {
+      controller = new AbortController();
+      updateChat(type === "health" ? "Đang tư vấn sức khỏe..." : type === "translate" ? "Đang dịch..." : "Đang tóm tắt...");
+
+      try {
+        const response = await fetch(getServerUrl(path), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(data),
+          signal: controller.signal
+        });
+
+        const res = await response.json();
+
+        if (res.status === "success" || res.status === "partial_success") {
+          const prefix = res.status === "partial_success" ? "[Cảnh báo] " : "[Thành công] ";
+          let resultText = "";
+
+          if (type === "health") {
+            lastAnswer = res.answer;
+            resultText = prefix + "Tư vấn:\n\n" + res.answer + "\n\nBạn có thể dịch hoặc tóm tắt nội dung.";
+          } else if (type === "translate") {
+            resultText = prefix + "Bản dịch:\n\n" + res.answer;
+          } else if (type === "summary") {
+            resultText = prefix + "Tóm tắt:\n\n" + res.answer;
+          }
+
+          updateChat(resultText);
+        } else {
+          updateChat("Lỗi: " + (res.error || "Không xác định"));
+        }
+
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          updateChat("Đã hủy thao tác!");
+        } else {
+          updateChat("Lỗi kết nối: " + error.message);
+        }
+      }
+    }
+
+    function sendQuestion() {
+      const question = document.getElementById("question").value.trim();
+      if (!question) return alert("Vui lòng nhập câu hỏi.");
+
+      sendRequest("/ask", { question: question }, "health");
+      document.getElementById("question").value = "";
+    }
+
+    function translateText() {
+    if (!lastAnswer) return alert("Chưa có nội dung để dịch.");
+    sendRequest("/translate", { text: lastAnswer, target_language: "French" }, "translate");
+    }
+
+
+    function summarize() {
+      if (!lastAnswer) return alert("Chưa có nội dung để tóm tắt.");
+      sendRequest("/summary", { text: lastAnswer, target_language: "French" }, "summary");
+    }
+  </script>
+</body>
+</html>
